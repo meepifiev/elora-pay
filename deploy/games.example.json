@@ -1,0 +1,18 @@
+{
+  "games": {
+    "my-game": {
+      "title": "My Game",
+      "products": [
+        { "id": "coins_100", "title": "100 монет", "price": 99 },
+        { "id": "no_ads", "title": "Без рекламы", "price": 249, "consumable": false }
+      ]
+    },
+    "game-with-own-shop": {
+      "title": "Another Game",
+      "shop": { "shopId": "000000", "secretKey": "live_xxx" },
+      "products": [
+        { "id": "gems_50", "title": "50 кристаллов", "price": 149 }
+      ]
+    }
+  }
+}

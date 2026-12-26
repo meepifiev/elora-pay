@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# One-time setup of the payments server. Run on the server as root; safe to run again.
+# Node, nginx, certbot, PostgreSQL and user `elora` already exist there from the site and the cabinet.
+set -euo pipefail
+
+ENV_FILE=/etc/elora-pay.env
+DATABASE=elora_pay
+ROLE=elora_pay
+SOURCE=/tmp/elora-pay-deploy
+
+mkdir -p /srv/elora-pay /etc/elora-pay
+chown -R elora:elora /srv/elora-pay
+
+if [ ! -f "$ENV_FILE" ]; then
+  umask 077
+  cat > "$ENV_FILE" <<ENV
+PUBLIC_URL=https://pay.elora-entertainment.ru
+YOOKASSA_SHOP_ID=
+YOOKASSA_SECRET_KEY=
+ENV
+fi
+chmod 600 "$ENV_FILE"
+
+if grep -q '^DATABASE_URL=' "$ENV_FILE"; then
+  echo "DATABASE_URL is already in $ENV_FILE: role and password left as they are"
+else
+  PASSWORD=$(openssl rand -hex 24)
+  # The statement goes through stdin, so the password is not in the process list
+  sudo -u postgres psql -v ON_ERROR_STOP=1 -q >/dev/null <<SQL
+do \$\$
+begin
+  if not exists (select from pg_roles where rolname = '$ROLE') then
+    create role $ROLE login password '$PASSWORD';
+  else
+    alter role $ROLE with login password '$PASSWORD';
+  end if;
+end
+\$\$;
+SQL
+  if ! sudo -u postgres psql -tAc "select 1 from pg_database where datname = '$DATABASE'" | grep -q 1; then
+    sudo -u postgres createdb -O "$ROLE" "$DATABASE"
+  fi
+  echo "DATABASE_URL=postgres://$ROLE:$PASSWORD@127.0.0.1:5432/$DATABASE" >> "$ENV_FILE"
+fi
+
+if [ ! -f /etc/elora-pay/games.json ]; then
+  echo '{ "games": {} }' > /etc/elora-pay/games.json
+fi
+# Shop keys of single games may be in this file: the service user reads it, nobody else
+chown root:elora /etc/elora-pay/games.json
+chmod 640 /etc/elora-pay/games.json
+
+install -m 644 "$SOURCE/elora-pay.service" /etc/systemd/system/elora-pay.service
+if [ ! -f /etc/nginx/sites-available/elora-pay ]; then
+  install -m 644 "$SOURCE/nginx-elora-pay.conf" /etc/nginx/sites-available/elora-pay
+  ln -sf /etc/nginx/sites-available/elora-pay /etc/nginx/sites-enabled/elora-pay
+fi
+nginx -t
+systemctl daemon-reload
+systemctl enable elora-pay
+systemctl reload nginx
+echo "Next: fill in YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY in $ENV_FILE, add games to /etc/elora-pay/games.json,"
+echo "run certbot --nginx -d pay.elora-entertainment.ru and set the webhook in YooKassa to https://pay.elora-entertainment.ru/v1/yookassa/webhook"

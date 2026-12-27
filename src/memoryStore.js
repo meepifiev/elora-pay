@@ -1,16 +1,71 @@
 export class MemoryStore {
   constructor() {
     this.orders = new Map();
+    this.games = new Map();
+    this.settings = new Map();
+  }
+
+  async listGames() {
+    return [...this.games.values()].map((game) => ({ id: game.id, title: game.title, products: [...game.products.values()].map((product) => ({ ...product })) }));
+  }
+
+  async saveGame({ id, title }) {
+    const game = this.games.get(id);
+
+    if (game) {
+      game.title = title;
+    } else {
+      this.games.set(id, { id, title, products: new Map() });
+    }
+  }
+
+  async deleteGame(id) {
+    this.games.delete(id);
+  }
+
+  async saveProduct(gameId, product) {
+    const game = this.games.get(gameId);
+
+    if (game) {
+      game.products.set(product.id, { ...product });
+    }
+  }
+
+  async deleteProduct(gameId, productId) {
+    const game = this.games.get(gameId);
+
+    if (game) {
+      game.products.delete(productId);
+    }
+  }
+
+  async getSetting(key) {
+    return this.settings.get(key) ?? null;
+  }
+
+  async setSetting(key, value) {
+    if (value === null) {
+      this.settings.delete(key);
+    } else {
+      this.settings.set(key, value);
+    }
+  }
+
+  async listRecent(limit) {
+    return [...this.orders.values()]
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .slice(0, limit)
+      .map((order) => ({ ...order }));
   }
 
   async prepare() {}
 
   async createOrder(order) {
-    this.orders.set(order.id, { ...order, status: "created", paymentId: null, test: false, createdAt: new Date(), paidAt: null, deliveredAt: null, checkedAt: null });
+    this.orders.set(order.id, { ...order, status: "created", paymentId: null, confirmationUrl: null, test: false, createdAt: new Date(), paidAt: null, deliveredAt: null, checkedAt: null });
   }
 
-  async attachPayment(id, paymentId, test) {
-    return this.change(id, ["created"], { status: "pending", paymentId, test });
+  async attachPayment(id, paymentId, test, confirmationUrl) {
+    return this.change(id, ["created"], { status: "pending", paymentId, test, confirmationUrl });
   }
 
   async getOrder(id) {

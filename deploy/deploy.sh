@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Deploy the payments server: copy the source to the server, install dependencies, restart.
 # First time only: ./deploy/deploy.sh --setup
-# Orders live in PostgreSQL on the server (database elora_pay), games and prices in /etc/elora-pay/games.json:
-# a deploy touches neither.
+# Orders, games and prices live in PostgreSQL on the server (database elora_pay) and are edited at /admin.
+# /etc/elora-pay/games.json is only for games with their own YooKassa shop. A deploy touches neither.
+# Password sign-in instead of the cabinet link: on the server, as user elora with the service environment,
+# run "node src/main.js setup-link" in /srv/elora-pay and open the printed address.
 set -euo pipefail
 HOST=elora  # ~/.ssh/config alias
 APP_DIR=/srv/elora-pay

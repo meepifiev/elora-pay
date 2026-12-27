@@ -14,7 +14,7 @@ async function start(options = {}) {
     games: gamesOf(),
     store: new MemoryStore(),
     yookassa: new YooKassa(api.url),
-    defaultShop: options.noShop ? null : { shopId: "100500", secretKey: "test_secret" },
+    defaultShop: options.noShop ? null : { shopId: "100500", secretKey: "test_secret", receipt: options.receipt ?? null },
     now: () => clock.value
   });
   const server = createPayServer({ service, publicUrl: "https://pay.example" });
@@ -32,9 +32,19 @@ async function start(options = {}) {
       headers["content-type"] = "application/json";
     }
 
-    const response = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    const response = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined, redirect: "manual" });
     const text = await response.text();
     return { status: response.status, body: response.headers.get("content-type").startsWith("application/json") ? JSON.parse(text) : text };
+  };
+
+  const submit = async (order, email) => {
+    const response = await fetch(base + "/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ order, email }).toString(),
+      redirect: "manual"
+    });
+    return { status: response.status, location: response.headers.get("location"), body: await response.text() };
   };
 
   const stop = async () => {
@@ -42,7 +52,7 @@ async function start(options = {}) {
     await api.stop();
   };
 
-  return { api, call, clock, stop };
+  return { api, call, clock, stop, submit, base };
 }
 
 const buy = (context, product = "coins_100", game = "neon-dash", player = PLAYER) => context.call("POST", "/v1/orders", { player, body: { game, product } });
@@ -145,13 +155,13 @@ test("a canceled payment cancels the order and the return page says so", async (
   try {
     const created = await buy(context);
     const page = (status) => context.call("GET", "/return?order=" + created.body.order, { player: null }).then((response) => response.body);
-    assert.match(await page(), /Платёж обрабатывается/);
+    assert.match(await page(), /обрабатывается<\/span>/);
 
     context.api.settle("pay-1", "canceled");
     context.clock.value += 2000;
-    assert.match(await page(), /Оплата не прошла/);
+    assert.match(await page(), /не прошла<\/span>/);
     assert.equal((await context.call("GET", "/v1/orders/" + created.body.order)).body.status, "canceled");
-    assert.match((await context.call("GET", "/return?order=nope", { player: null })).body, /Заказ не найден/);
+    assert.match((await context.call("GET", "/return?order=nope", { player: null })).body, /не найден<\/span>/);
   } finally {
     await context.stop();
   }
@@ -220,4 +230,110 @@ test("orders are limited per player per hour", async () => {
   } finally {
     await context.stop();
   }
+});
+
+const RECEIPT = { vatCode: 1, taxSystemCode: null, paymentSubject: "service", paymentMode: "full_payment" };
+
+test("with receipts on the player enters an email first and the receipt goes with the payment", async () => {
+  const context = await start({ receipt: RECEIPT });
+
+  try {
+    const created = await buy(context);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.confirmationUrl, "https://pay.example/checkout?order=" + created.body.order);
+    assert.equal(context.api.requests.length, 0, "no payment before the email is known");
+    assert.equal((await context.call("GET", "/v1/orders/" + created.body.order)).body.status, "pending");
+
+    const page = await context.call("GET", "/checkout?order=" + created.body.order, { player: null });
+    assert.equal(page.status, 200);
+    assert.match(page.body, /100 монет/);
+    assert.match(page.body, /99 ₽/);
+    assert.match(page.body, /name="email"/);
+
+    const wrong = await context.submit(created.body.order, "not an email");
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.body, /проверьте адрес/);
+    assert.equal(context.api.requests.length, 0);
+
+    const sent = await context.submit(created.body.order, " player@example.com ");
+    assert.equal(sent.status, 303);
+    assert.match(sent.location, /^https:\/\/yoomoney\.example\/checkout/);
+    assert.deepEqual(context.api.requests[0].body.receipt, {
+      customer: { email: "player@example.com" },
+      items: [{ description: "100 монет", quantity: 1, amount: { value: "99.00", currency: "RUB" }, vat_code: 1, payment_mode: "full_payment", payment_subject: "service" }]
+    });
+    assert.equal(context.api.requests[0].body.confirmation.return_url, "https://pay.example/return?order=" + created.body.order);
+
+    const again = await context.submit(created.body.order, "other@example.com");
+    assert.equal(again.status, 303);
+    assert.equal(again.location, sent.location);
+    assert.equal(context.api.requests.length, 1, "a second submit does not create a second payment");
+
+    const reopened = await fetch(context.base + "/checkout?order=" + created.body.order, { redirect: "manual" });
+    assert.equal(reopened.status, 303);
+    assert.equal(reopened.headers.get("location"), sent.location);
+
+    context.api.settle("pay-1", "succeeded");
+    context.clock.value += 2000;
+    assert.equal((await context.call("GET", "/v1/orders/" + created.body.order)).body.status, "paid");
+    assert.match((await context.call("GET", "/checkout?order=" + created.body.order, { player: null })).body, /оплата <span class="accent">прошла/);
+    assert.equal((await context.submit(created.body.order, "player@example.com")).status, 409);
+  } finally {
+    await context.stop();
+  }
+});
+
+test("the tax system goes into the receipt only when it is set", async () => {
+  const context = await start({ receipt: { ...RECEIPT, vatCode: 7, taxSystemCode: 2, paymentSubject: "commodity" } });
+
+  try {
+    const created = await buy(context, "no_ads");
+    await context.submit(created.body.order, "player@example.com");
+    const receipt = context.api.requests[0].body.receipt;
+
+    assert.equal(receipt.tax_system_code, 2);
+    assert.equal(receipt.items[0].vat_code, 7);
+    assert.equal(receipt.items[0].payment_subject, "commodity");
+    assert.deepEqual(receipt.items[0].amount, { value: "249.50", currency: "RUB" });
+  } finally {
+    await context.stop();
+  }
+});
+
+test("the checkout page of an unknown order and a refused payment say so", async () => {
+  const context = await start({ receipt: RECEIPT });
+
+  try {
+    assert.equal((await context.call("GET", "/checkout?order=nope", { player: null })).status, 404);
+    assert.equal((await context.submit("nope", "player@example.com")).status, 404);
+
+    const created = await buy(context);
+    context.api.failNext = true;
+    const refused = await context.submit(created.body.order, "player@example.com");
+    assert.equal(refused.status, 502);
+    assert.match(refused.body, /не открылась<\/span>/);
+    assert.equal((await context.call("GET", "/v1/orders/" + created.body.order)).body.status, "canceled");
+  } finally {
+    await context.stop();
+  }
+});
+
+test("without receipts no email is asked and no receipt is sent", async () => {
+  const context = await start();
+
+  try {
+    const created = await buy(context);
+    assert.match(created.body.confirmationUrl, /^https:\/\/yoomoney\.example\/checkout/);
+    assert.equal("receipt" in context.api.requests[0].body, false);
+  } finally {
+    await context.stop();
+  }
+});
+
+test("a product title cannot break the checkout page", async () => {
+  const { checkoutPage } = await import("../src/pages.js");
+  const html = checkoutPage({ order: "o", title: "<script>alert(1)</script>", label: "1 ₽", email: '"><b>' });
+
+  assert.equal(html.includes("<script>alert(1)</script>"), false);
+  assert.equal(html.includes('"><b>'), false);
 });

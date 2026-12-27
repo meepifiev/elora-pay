@@ -17,6 +17,14 @@ if [ ! -f "$ENV_FILE" ]; then
 PUBLIC_URL=https://pay.elora-entertainment.ru
 YOOKASSA_SHOP_ID=
 YOOKASSA_SECRET_KEY=
+# Receipts (54-FZ): 1 when the shop sends receipts through YooKassa. The player is then asked for an email before paying.
+YOOKASSA_RECEIPT=0
+# 1 = without VAT. Other codes and the optional YOOKASSA_TAX_SYSTEM_CODE: see the YooKassa receipt reference.
+YOOKASSA_VAT_CODE=1
+YOOKASSA_PAYMENT_SUBJECT=service
+# Sign-in to /admin from the cabinet's admin: the same value as ELORA_PAY_SSO_SECRET in /etc/elora-lk.env
+ADMIN_SSO_SECRET=
+CABINET_ADMIN_URL=https://developer.elora-entertainment.ru/admin
 ENV
 fi
 chmod 600 "$ENV_FILE"
@@ -55,9 +63,14 @@ if [ ! -f /etc/nginx/sites-available/elora-pay ]; then
   install -m 644 "$SOURCE/nginx-elora-pay.conf" /etc/nginx/sites-available/elora-pay
   ln -sf /etc/nginx/sites-available/elora-pay /etc/nginx/sites-enabled/elora-pay
 fi
-nginx -t
+if ! nginx -t; then
+  # Never leave a config on disk that the next nginx reload would choke on
+  rm -f /etc/nginx/sites-enabled/elora-pay
+  echo "nginx refused the config: the site is switched off again, nothing was reloaded" >&2
+  exit 1
+fi
 systemctl daemon-reload
 systemctl enable elora-pay
 systemctl reload nginx
-echo "Next: fill in YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY in $ENV_FILE, add games to /etc/elora-pay/games.json,"
+echo "Next: fill in YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY and ADMIN_SSO_SECRET in $ENV_FILE, add games at /admin,"
 echo "run certbot --nginx -d pay.elora-entertainment.ru and set the webhook in YooKassa to https://pay.elora-entertainment.ru/v1/yookassa/webhook"

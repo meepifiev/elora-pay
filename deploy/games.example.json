@@ -9,7 +9,7 @@
     },
     "game-with-own-shop": {
       "title": "Another Game",
-      "shop": { "shopId": "000000", "secretKey": "live_xxx" },
+      "shop": { "shopId": "000000", "secretKey": "live_xxx", "receipt": { "vatCode": 1 } },
       "products": [
         { "id": "gems_50", "title": "50 кристаллов", "price": 149 }
       ]

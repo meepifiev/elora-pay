@@ -3,6 +3,34 @@ import { readFileSync, statSync } from "node:fs";
 const PRODUCT_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 const GAME_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 
+const ENABLED = new Set(["1", "true", "on", "yes"]);
+
+export function readReceipt(source) {
+  if (!source) {
+    return null;
+  }
+
+  return {
+    vatCode: Number(source.vatCode ?? 1),
+    taxSystemCode: source.taxSystemCode ? Number(source.taxSystemCode) : null,
+    paymentSubject: String(source.paymentSubject ?? "service"),
+    paymentMode: String(source.paymentMode ?? "full_payment")
+  };
+}
+
+function receiptOf(env) {
+  if (!ENABLED.has(String(env.YOOKASSA_RECEIPT ?? "").toLowerCase())) {
+    return null;
+  }
+
+  return readReceipt({
+    vatCode: env.YOOKASSA_VAT_CODE || undefined,
+    taxSystemCode: env.YOOKASSA_TAX_SYSTEM_CODE || undefined,
+    paymentSubject: env.YOOKASSA_PAYMENT_SUBJECT || undefined,
+    paymentMode: env.YOOKASSA_PAYMENT_MODE || undefined
+  });
+}
+
 export function readEnvironment(env = process.env) {
   return {
     port: Number(env.PORT ?? 3002),
@@ -10,8 +38,10 @@ export function readEnvironment(env = process.env) {
     databaseUrl: env.DATABASE_URL ?? "",
     gamesFile: env.GAMES_FILE ?? "games.json",
     publicUrl: (env.PUBLIC_URL ?? "").replace(/\/+$/, ""),
+    adminSsoSecret: env.ADMIN_SSO_SECRET ?? "",
+    cabinetAdminUrl: env.CABINET_ADMIN_URL ?? "",
     apiUrl: (env.YOOKASSA_API_URL ?? "https://api.yookassa.ru/v3").replace(/\/+$/, ""),
-    defaultShop: env.YOOKASSA_SHOP_ID && env.YOOKASSA_SECRET_KEY ? { shopId: env.YOOKASSA_SHOP_ID, secretKey: env.YOOKASSA_SECRET_KEY } : null
+    defaultShop: env.YOOKASSA_SHOP_ID && env.YOOKASSA_SECRET_KEY ? { shopId: env.YOOKASSA_SHOP_ID, secretKey: env.YOOKASSA_SECRET_KEY, receipt: receiptOf(env) } : null
   };
 }
 
@@ -46,7 +76,7 @@ export function parseGames(text) {
       });
     }
 
-    const shop = game.shop && game.shop.shopId && game.shop.secretKey ? { shopId: String(game.shop.shopId), secretKey: String(game.shop.secretKey) } : null;
+    const shop = game.shop && game.shop.shopId && game.shop.secretKey ? { shopId: String(game.shop.shopId), secretKey: String(game.shop.secretKey), receipt: readReceipt(game.shop.receipt) } : null;
     games.set(id, { id, title: String(game.title ?? id).slice(0, 100), shop, products });
   }
 

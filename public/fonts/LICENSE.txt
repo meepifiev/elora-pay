@@ -1,0 +1,2 @@
+Inter, Unbounded and Playfair Display are licensed under the SIL Open Font License 1.1: https://openfontlicense.org
+The files are the Cyrillic and Latin subsets served by Google Fonts.

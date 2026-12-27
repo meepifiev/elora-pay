@@ -10,7 +10,7 @@ WorkingDirectory=/srv/elora-pay
 Environment=NODE_ENV=production
 Environment=PORT=3002
 Environment=GAMES_FILE=/etc/elora-pay/games.json
-# DATABASE_URL, PUBLIC_URL, YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY live here, root only
+# DATABASE_URL, PUBLIC_URL, the YooKassa shop keys and the receipt settings live here, root only
 EnvironmentFile=/etc/elora-pay.env
 ExecStart=/usr/bin/node src/main.js
 Restart=always

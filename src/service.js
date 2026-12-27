@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { formatAmount } from "./yookassa.js";
+import { buildReceipt, formatAmount } from "./yookassa.js";
 
 const PLAYER_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const ORDER_ID = /^[A-Za-z0-9-]{16,64}$/;
 const ORDERS_PER_HOUR = 30;
 const HOUR = 60 * 60 * 1000;
 const CHECK_INTERVAL = 1500;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export class PayError extends Error {
   constructor(status, code) {
@@ -36,7 +37,7 @@ export class PayService {
     }));
   }
 
-  async createOrder({ gameId, playerId, productId, returnUrl }) {
+  async createOrder({ gameId, playerId, productId, returnUrl, checkoutUrl }) {
     const game = this.game(gameId);
     const player = this.player(playerId);
     const product = game.products.get(String(productId ?? ""));
@@ -58,32 +59,81 @@ export class PayService {
     const id = randomUUID();
     await this.store.createOrder({ id, gameId: game.id, playerId: player, productId: product.id, title: product.title, amountMinor: product.amountMinor, currency: product.currency, consumable: product.consumable });
 
+    if (shop.receipt) {
+      return { order: id, status: "pending", confirmationUrl: checkoutUrl(id) };
+    }
+
+    const order = await this.store.getOrder(id);
+    return { order: id, status: "pending", confirmationUrl: await this.pay(order, game, shop, returnUrl(id), null) };
+  }
+
+  async checkoutView(orderId) {
+    const order = await this.known(orderId);
+
+    if (!order) {
+      return null;
+    }
+
+    return { order: order.id, status: order.status, title: order.title, label: priceLabel(order.amountMinor), confirmationUrl: order.confirmationUrl };
+  }
+
+  async checkout({ orderId, email, returnUrl }) {
+    const order = await this.known(orderId);
+
+    if (!order) {
+      throw new PayError(404, "unknown_order");
+    }
+
+    if (order.status === "pending" && order.confirmationUrl) {
+      return order.confirmationUrl;
+    }
+
+    if (order.status !== "created") {
+      throw new PayError(409, "order_closed");
+    }
+
+    const address = String(email ?? "").trim();
+
+    if (address.length > 254 || !EMAIL.test(address)) {
+      throw new PayError(400, "bad_email");
+    }
+
+    const game = this.game(order.gameId);
+    return this.pay(order, game, this.shop(game), returnUrl(order.id), address);
+  }
+
+  async pay(order, game, shop, returnUrl, email) {
     let payment;
 
     try {
       payment = await this.yookassa.createPayment(shop, {
-        orderId: id,
-        amountMinor: product.amountMinor,
-        currency: product.currency,
-        description: `${game.title}: ${product.title}`,
-        returnUrl: returnUrl(id),
-        metadata: { order: id, game: game.id, product: product.id }
+        orderId: order.id,
+        amountMinor: order.amountMinor,
+        currency: order.currency,
+        description: `${game.title}: ${order.title}`,
+        returnUrl,
+        metadata: { order: order.id, game: game.id, product: order.productId },
+        receipt: shop.receipt && email ? buildReceipt(shop.receipt, { email, title: order.title, amountMinor: order.amountMinor, currency: order.currency }) : null
       });
     } catch (error) {
-      await this.store.markCanceled(id);
-      console.error(`[orders] ${id}: payment was not created: ${error.message}`);
+      await this.store.markCanceled(order.id);
+      console.error(`[orders] ${order.id}: payment was not created: ${error.message}`);
       throw new PayError(502, "payment_not_created");
     }
 
     const confirmationUrl = payment.confirmation && payment.confirmation.confirmation_url;
 
     if (!payment.id || !confirmationUrl) {
-      await this.store.markCanceled(id);
+      await this.store.markCanceled(order.id);
       throw new PayError(502, "payment_not_created");
     }
 
-    await this.store.attachPayment(id, payment.id, payment.test === true);
-    return { order: id, status: "pending", confirmationUrl };
+    const attached = await this.store.attachPayment(order.id, payment.id, payment.test === true, confirmationUrl);
+    return attached ? confirmationUrl : ((await this.store.getOrder(order.id)).confirmationUrl ?? confirmationUrl);
+  }
+
+  async known(orderId) {
+    return ORDER_ID.test(String(orderId ?? "")) ? this.store.getOrder(orderId) : null;
   }
 
   async orderStatus(orderId, playerId) {

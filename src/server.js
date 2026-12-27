@@ -9,6 +9,7 @@ const MAXIMUM_BODY = 64 * 1024;
 const PLAYER_HEADER = "x-elora-player";
 const TYPES = { ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
 const ASSETS = readAssets(fileURLToPath(new URL("../public", import.meta.url)), "/assets");
+ASSETS.set("/favicon.ico", ASSETS.get("/assets/icon.png"));
 
 function readAssets(folder, prefix, found = new Map()) {
   for (const name of readdirSync(folder)) {

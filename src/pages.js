@@ -21,7 +21,8 @@ export function documentPage(title, body) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(title)}</title>
-<link rel="icon" href="/assets/elora-logo.png">
+<link rel="icon" href="/assets/icon.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="/assets/apple-icon.png" type="image/png" sizes="180x180">
 <link rel="stylesheet" href="/assets/elora.css">
 </head>
 <body>

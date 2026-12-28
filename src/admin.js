@@ -18,7 +18,7 @@ export class Admin {
     const form = method === "POST" ? new URLSearchParams(await readText(request)) : new URLSearchParams();
 
     if (method === "POST" && !this.isSameOrigin(request)) {
-      return page(403, messagePage({ title: "запрос", accent: "отклонён", lead: "откройте страницу заново и повторите." }));
+      return page(403, messagePage({ title: "Запрос", accent: "отклонён", lead: "Откройте страницу заново и повторите." }));
     }
 
     if (path === "/admin/setup") {
@@ -31,7 +31,7 @@ export class Admin {
 
     if (method === "GET" && path === "/admin/sso") {
       if (!this.auth.acceptSso(url.searchParams.get("token"))) {
-        return page(403, messagePage({ title: "ссылка", accent: "устарела", lead: "откройте Elora Pay из админки кабинета ещё раз." }));
+        return page(403, messagePage({ title: "Ссылка", accent: "устарела", lead: "Откройте Elora Pay из админки кабинета ещё раз." }));
       }
 
       const session = await this.auth.openSession();
@@ -70,7 +70,7 @@ export class Admin {
       return this.game(method, decodeURIComponent(game[1]), game[2] ?? "", form);
     }
 
-    return page(404, messagePage({ title: "страница", accent: "не найдена", lead: "такой страницы здесь нет." }));
+    return page(404, messagePage({ title: "Страница", accent: "не найдена", lead: "Такой страницы здесь нет." }));
   }
 
   async game(method, gameId, rest, form) {
@@ -78,7 +78,7 @@ export class Admin {
     const path = `/admin/games/${encodeURIComponent(gameId)}`;
 
     if (!found) {
-      return page(404, messagePage({ title: "игра", accent: "не найдена", lead: "возможно, её удалили." }));
+      return page(404, messagePage({ title: "Игра", accent: "не найдена", lead: "Возможно, её удалили." }));
     }
 
     if (method === "GET" && rest === "") {
@@ -86,7 +86,7 @@ export class Admin {
     }
 
     if (method !== "POST") {
-      return page(404, messagePage({ title: "страница", accent: "не найдена", lead: "такой страницы здесь нет." }));
+      return page(404, messagePage({ title: "Страница", accent: "не найдена", lead: "Такой страницы здесь нет." }));
     }
 
     const remove = /^\/products\/([^/]+)\/delete$/.exec(rest);
@@ -106,7 +106,7 @@ export class Admin {
       } else if (remove) {
         await this.catalog.deleteProduct(gameId, decodeURIComponent(remove[1]));
       } else {
-        return page(404, messagePage({ title: "страница", accent: "не найдена", lead: "такой страницы здесь нет." }));
+        return page(404, messagePage({ title: "Страница", accent: "не найдена", lead: "Такой страницы здесь нет." }));
       }
     } catch (error) {
       const draft = rest === "/products" ? { id: form.get("id"), title: form.get("title"), price: form.get("price"), type: form.get("type") } : rest === "/shop" ? { shopId: form.get("shopId") } : {};
@@ -120,7 +120,7 @@ export class Admin {
     const token = values.get("token") ?? "";
 
     if (!(await this.auth.isSetupToken(token))) {
-      return page(410, messagePage({ title: "ссылка", accent: "устарела", lead: "попросите новую ссылку для установки пароля." }));
+      return page(410, messagePage({ title: "Ссылка", accent: "устарела", lead: "Попросите новую ссылку для установки пароля." }));
     }
 
     if (method !== "POST") {
@@ -152,8 +152,8 @@ export class Admin {
     }
 
     return result === "blocked"
-      ? page(429, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "слишком много попыток. подождите 10 минут." }))
-      : page(401, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "неверный пароль." }));
+      ? page(429, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "Слишком много попыток. Подождите 10 минут." }))
+      : page(401, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "Неверный пароль." }));
   }
 
   shared() {

@@ -1,6 +1,8 @@
 const ID = /^[A-Za-z0-9_.-]{1,64}$/;
 const SHOP_ID = /^\d{1,20}$/;
 const SHOP_KEY = /^\S{1,200}$/;
+
+export const SAVED_KEY = "•".repeat(24);
 const HIGHEST_PRICE_MINOR = 100_000_000;
 
 export class CatalogError extends Error {}
@@ -51,11 +53,11 @@ export class GameCatalog {
     }
 
     if (!name) {
-      throw new CatalogError("укажите название игры");
+      throw new CatalogError("Укажите название игры");
     }
 
     if (isNew && this.find(gameId)) {
-      throw new CatalogError("игра с таким Game ID уже есть");
+      throw new CatalogError("Игра с таким Game ID уже есть");
     }
 
     await this.store.saveGame({ id: gameId, title: name });
@@ -66,34 +68,34 @@ export class GameCatalog {
   async saveShop(gameId, { shopId, secretKey }) {
     const game = this.games.get(gameId);
     const id = String(shopId ?? "").trim();
-    const typed = String(secretKey ?? "").trim();
+    const typed = String(secretKey ?? "").trim().replace(SAVED_KEY, "");
 
     if (!game) {
-      throw new CatalogError("игра не найдена");
+      throw new CatalogError("Игра не найдена");
     }
 
     if (!this.vault || !this.vault.ready) {
-      throw new CatalogError("на сервере не задан SHOP_KEYS_SECRET, ключи магазинов сохранить нельзя");
+      throw new CatalogError("На сервере не задан SHOP_KEYS_SECRET");
     }
 
     if (!SHOP_ID.test(id)) {
-      throw new CatalogError("Shop ID: только цифры, как в личном кабинете ЮKassa");
+      throw new CatalogError("Shop ID: только цифры");
     }
 
     const key = typed || (game.shop && game.shop.shopId === id ? game.shop.secretKey : "");
 
     if (!SHOP_KEY.test(key)) {
-      throw new CatalogError("укажите секретный ключ магазина, без пробелов");
+      throw new CatalogError("Укажите секретный ключ");
     }
 
     const taken = this.list().find((other) => other.id !== gameId && other.shopId === id);
 
     if (taken) {
-      throw new CatalogError(`магазин ${id} уже привязан к игре «${taken.title}». ЮKassa разрешает один магазин на одну игру`);
+      throw new CatalogError(`Магазин ${id} уже привязан к игре «${taken.title}»`);
     }
 
     if (this.accepts && !(await this.accepts({ shopId: id, secretKey: key }))) {
-      throw new CatalogError("ЮKassa не приняла этот Shop ID и секретный ключ. проверьте их в личном кабинете ЮKassa");
+      throw new CatalogError("ЮKassa не приняла Shop ID или секретный ключ");
     }
 
     await this.store.saveShop(gameId, id, this.vault.seal(key));
@@ -112,11 +114,11 @@ export class GameCatalog {
 
   async saveProduct(gameId, { id, title, price, consumable, isNew = false }) {
     if (!this.games.has(gameId)) {
-      throw new CatalogError("игра не найдена");
+      throw new CatalogError("Игра не найдена");
     }
 
     if (isNew && this.games.get(gameId).products.has(String(id ?? "").trim())) {
-      throw new CatalogError("товар с таким ID в этой игре уже есть");
+      throw new CatalogError("Товар с таким ID в этой игре уже есть");
     }
 
     const productId = String(id ?? "").trim();
@@ -128,11 +130,11 @@ export class GameCatalog {
     }
 
     if (!name) {
-      throw new CatalogError("укажите название товара");
+      throw new CatalogError("Укажите название товара");
     }
 
     if (amountMinor === null) {
-      throw new CatalogError("цена: число больше нуля, например 99 или 149,50");
+      throw new CatalogError("Цена: число больше нуля, например 99 или 149,50");
     }
 
     await this.store.saveProduct(gameId, { id: productId, title: name, amountMinor, consumable: Boolean(consumable) });

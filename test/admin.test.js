@@ -78,7 +78,7 @@ test("the root and the admin pages send a stranger to the sign-in page", async (
 
     const login = await context.get("/admin/login");
     assert.equal(login.status, 200);
-    assert.match(login.body, /вход через админку кабинета/);
+    assert.match(login.body, /Вход через пункт Elora Pay в админке кабинета/);
     assert.match(login.body, /href="https:\/\/cabinet\.example\/admin"/);
     assert.equal(login.body.includes('name="password"'), false, "no password field until a password exists");
   } finally {
@@ -92,7 +92,7 @@ test("the password is set once through a setup link and then opens the admin", a
   try {
     assert.equal((await context.get("/admin/setup?token=wrong")).status, 410);
     const token = await context.auth.createSetupToken();
-    assert.match((await context.get("/admin/setup?token=" + token)).body, /задайте <span class="accent">пароль/);
+    assert.match((await context.get("/admin/setup?token=" + token)).body, /Задайте <span class="accent">пароль/);
     assert.equal((await context.post("/admin/setup", { token, password: "short" })).status, 400);
 
     const set = await context.post("/admin/setup", { token, password: "correct horse" });
@@ -172,7 +172,7 @@ test("games and products made in the admin are sold through the api at once", as
 
   try {
     await context.signIn();
-    assert.match((await context.get("/admin")).body, /игр пока нет/);
+    assert.match((await context.get("/admin")).body, /Игр пока нет/);
 
     const created = await context.post("/admin/games", { id: "sky-run", title: "Sky Run" });
     assert.equal(created.location, "/admin/games/sky-run");
@@ -184,7 +184,7 @@ test("games and products made in the admin are sold through the api at once", as
     assert.equal((await context.post(path + "/products", { mode: "new", id: "coins_100", title: "100 монет", price: "99", type: "consumable" })).location, path);
     assert.equal((await context.post(path + "/products", { mode: "new", id: "no_ads", title: "Без рекламы", price: "249,50", type: "forever" })).location, path);
     assert.match((await context.post(path + "/products", { mode: "new", id: "coins_100", title: "Дубль", price: "1", type: "consumable" })).body, /уже есть/);
-    assert.match((await context.post(path + "/products", { mode: "new", id: "free", title: "Даром", price: "0", type: "consumable" })).body, /цена: число больше нуля/);
+    assert.match((await context.post(path + "/products", { mode: "new", id: "free", title: "Даром", price: "0", type: "consumable" })).body, /Цена: число больше нуля/);
 
     const page = await context.get(path);
     assert.match(page.body, /value="100 монет"/);
@@ -207,7 +207,7 @@ test("games and products made in the admin are sold through the api at once", as
     const orders = await context.get("/admin/orders");
     assert.match(orders.body, /Sky Run/);
     assert.match(orders.body, /149 ₽/);
-    assert.match(orders.body, /ждёт оплаты/);
+    assert.match(orders.body, /Ждёт оплаты/);
 
     await context.post(path, { title: "Sky Run 2" });
     assert.match((await context.get("/admin")).body, /Sky Run 2/);
@@ -264,7 +264,7 @@ test("a signed link from the cabinet signs the admin in once and only while it i
     const cookie = response.headers.get("set-cookie").split(";")[0];
     const inside = await fetch(context.base + "/admin", { headers: { cookie }, redirect: "manual" });
     assert.equal(inside.status, 200);
-    assert.match(await inside.text(), /игр пока нет/);
+    assert.match(await inside.text(), /Игр пока нет/);
 
     assert.equal((await context.get("/admin/sso?token=" + fresh)).status, 403, "the same link does not work twice");
     assert.equal((await context.get("/admin/sso?token=" + ssoToken(context.clock.value - 1, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))).status, 403, "expired");
@@ -301,19 +301,19 @@ test("a game gets its own shop in the admin and pays through it", async () => {
   try {
     await context.signIn();
     const path = await game(context, "sky-run");
-    assert.match((await context.get(path)).body, /магазин не указан, игра не принимает платежи\./);
+    assert.match((await context.get(path)).body, /Без магазина игра не принимает платежи\./);
     assert.match((await context.get("/admin")).body, /<td class="mono">нет<\/td>/);
     assert.equal((await order(context, "sky-run")).body.error, "shop_not_configured");
 
     assert.match((await context.post(path + "/shop", { shopId: "55x", secretKey: "live_key" })).body, /Shop ID: только цифры/);
-    assert.match((await context.post(path + "/shop", { shopId: "555", secretKey: "" })).body, /укажите секретный ключ/);
+    assert.match((await context.post(path + "/shop", { shopId: "555", secretKey: "" })).body, /Укажите секретный ключ/);
     context.api.rejectedShops.add("999");
     assert.match((await context.post(path + "/shop", { shopId: "999", secretKey: "wrong" })).body, /ЮKassa не приняла/);
     assert.equal(context.catalog.list()[0].shop, null);
 
     assert.equal((await context.post(path + "/shop", { shopId: "555", secretKey: "live_key" })).location, path);
     const page = (await context.get(path)).body;
-    assert.match(page, /платежи этой игры идут в магазин 555\./);
+    assert.match(page, /name="secretKey" type="password"[^>]* value="•{24}"/);
     assert.match(page, /value="555"/);
     assert.doesNotMatch(page, /live_key/);
     assert.match((await context.get("/admin")).body, /<td class="mono">555<\/td>/);
@@ -325,12 +325,12 @@ test("a game gets its own shop in the admin and pays through it", async () => {
     assert.equal((await order(context, "sky-run")).status, 201);
     assert.equal(context.api.requests.at(-1).headers.authorization, basic("555", "live_key"));
 
-    assert.equal((await context.post(path + "/shop", { shopId: "555", secretKey: "" })).location, path);
+    assert.equal((await context.post(path + "/shop", { shopId: "555", secretKey: "•".repeat(24) })).location, path);
     assert.equal(context.catalog.list()[0].shop.secretKey, "live_key");
-    assert.match((await context.post(path + "/shop", { shopId: "556", secretKey: "" })).body, /укажите секретный ключ/);
+    assert.match((await context.post(path + "/shop", { shopId: "556", secretKey: "•".repeat(24) })).body, /Укажите секретный ключ/);
 
     const other = await game(context, "moon-run");
-    assert.match((await context.post(other + "/shop", { shopId: "555", secretKey: "live_key" })).body, /магазин 555 уже привязан к игре «sky-run»/);
+    assert.match((await context.post(other + "/shop", { shopId: "555", secretKey: "live_key" })).body, /Магазин 555 уже привязан к игре «sky-run»/);
 
     assert.equal((await context.post(path + "/shop/delete")).location, path);
     assert.equal((await order(context, "sky-run")).body.error, "shop_not_configured");

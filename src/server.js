@@ -121,7 +121,7 @@ async function handle(request, response, service, publicUrl, admin) {
     } catch (error) {
       if (error instanceof PayError && error.code === "bad_email") {
         const view = await service.checkoutView(form.get("order"));
-        sendPage(response, 400, checkoutPage({ ...view, email: String(form.get("email") ?? "").slice(0, 254), error: "проверьте адрес: на него придёт чек." }));
+        sendPage(response, 400, checkoutPage({ ...view, email: String(form.get("email") ?? "").slice(0, 254), error: "Проверьте адрес." }));
       } else if (error instanceof PayError && error.code === "payment_not_created") {
         sendPage(response, 502, returnPage("failed"));
       } else if (error instanceof PayError) {

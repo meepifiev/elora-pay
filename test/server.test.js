@@ -252,7 +252,7 @@ test("with receipts on the player enters an email first and the receipt goes wit
 
     const wrong = await context.submit(created.body.order, "not an email");
     assert.equal(wrong.status, 400);
-    assert.match(wrong.body, /проверьте адрес/);
+    assert.match(wrong.body, /Проверьте адрес/);
     assert.equal(context.api.requests.length, 0);
 
     const sent = await context.submit(created.body.order, " player@example.com ");
@@ -276,7 +276,7 @@ test("with receipts on the player enters an email first and the receipt goes wit
     context.api.settle("pay-1", "succeeded");
     context.clock.value += 2000;
     assert.equal((await context.call("GET", "/v1/orders/" + created.body.order)).body.status, "paid");
-    assert.match((await context.call("GET", "/checkout?order=" + created.body.order, { player: null })).body, /оплата <span class="accent">прошла/);
+    assert.match((await context.call("GET", "/checkout?order=" + created.body.order, { player: null })).body, /Оплата <span class="accent">прошла/);
     assert.equal((await context.submit(created.body.order, "player@example.com")).status, 409);
   } finally {
     await context.stop();

@@ -40,8 +40,9 @@ export function readEnvironment(env = process.env) {
     publicUrl: (env.PUBLIC_URL ?? "").replace(/\/+$/, ""),
     adminSsoSecret: env.ADMIN_SSO_SECRET ?? "",
     cabinetAdminUrl: env.CABINET_ADMIN_URL ?? "",
-    apiUrl: (env.YOOKASSA_API_URL ?? "https://api.yookassa.ru/v3").replace(/\/+$/, ""),
-    defaultShop: env.YOOKASSA_SHOP_ID && env.YOOKASSA_SECRET_KEY ? { shopId: env.YOOKASSA_SHOP_ID, secretKey: env.YOOKASSA_SECRET_KEY, receipt: receiptOf(env) } : null
+    shopKeysSecret: env.SHOP_KEYS_SECRET ?? "",
+    receipt: receiptOf(env),
+    apiUrl: (env.YOOKASSA_API_URL ?? "https://api.yookassa.ru/v3").replace(/\/+$/, "")
   };
 }
 

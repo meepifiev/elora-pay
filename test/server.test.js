@@ -10,13 +10,13 @@ async function start(options = {}) {
   const api = new FakeYooKassaApi();
   await api.start();
   const clock = { value: Date.now() };
-  const service = new PayService({
-    games: gamesOf(),
-    store: new MemoryStore(),
-    yookassa: new YooKassa(api.url),
-    defaultShop: options.noShop ? null : { shopId: "100500", secretKey: "test_secret", receipt: options.receipt ?? null },
-    now: () => clock.value
-  });
+  const games = gamesOf();
+
+  if (!options.noShop) {
+    games.find("neon-dash").shop = { shopId: "100500", secretKey: "test_secret", receipt: options.receipt ?? null };
+  }
+
+  const service = new PayService({ games, store: new MemoryStore(), yookassa: new YooKassa(api.url), now: () => clock.value });
   const server = createPayServer({ service, publicUrl: "https://pay.example" });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;

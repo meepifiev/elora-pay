@@ -72,6 +72,10 @@ for (const [name, create] of Object.entries(stores)) {
     await store.saveProduct("sky-run", { id: "coins", title: "Монеты", amountMinor: 14900, consumable: true });
     await store.saveProduct("sky-run", { id: "no_ads", title: "Без рекламы", amountMinor: 24950, consumable: false });
     await store.saveGame({ id: "other", title: "Other" });
+    await store.saveShop("other", "555", "sealed");
+    assert.deepEqual((await store.listGames()).map((game) => [game.id, game.shopId, game.shopSecret]), [["sky-run", "", ""], ["other", "555", "sealed"]]);
+    await store.saveShop("other", null, null);
+    assert.deepEqual((await store.listGames()).map((game) => [game.shopId, game.shopSecret]), [["", ""], ["", ""]]);
 
     const games = await store.listGames();
     const game = games.find((item) => item.id === "sky-run");

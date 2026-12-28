@@ -5,6 +5,7 @@ import { AdminAuth } from "../src/adminAuth.js";
 import { GameCatalog, parsePrice } from "../src/catalog.js";
 import { MemoryStore } from "../src/memoryStore.js";
 import { PayService } from "../src/service.js";
+import { ShopVault } from "../src/shopVault.js";
 import { createHmac } from "node:crypto";
 import { createPayServer } from "../src/server.js";
 import { YooKassa } from "../src/yookassa.js";
@@ -21,10 +22,11 @@ async function start() {
   await api.start();
   const clock = { value: Date.now() };
   const store = new MemoryStore();
-  const catalog = new GameCatalog(store, gamesOf());
+  const yookassa = new YooKassa(api.url);
+  const catalog = new GameCatalog(store, gamesOf(), { vault: new ShopVault("keys-secret-of-the-test"), accepts: (shop) => yookassa.accepts(shop) });
   await catalog.load();
   const auth = new AdminAuth(store, () => clock.value, SSO_SECRET);
-  const service = new PayService({ games: catalog, store, yookassa: new YooKassa(api.url), defaultShop: { shopId: "1", secretKey: "s", receipt: null }, now: () => clock.value });
+  const service = new PayService({ games: catalog, store, yookassa, now: () => clock.value });
   const server = createPayServer({ service, publicUrl: "", admin: new Admin({ auth, catalog, store, publicUrl: "", cabinetAdminUrl: "https://cabinet.example/admin" }) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -196,9 +198,11 @@ test("games and products made in the admin are sold through the api at once", as
     ]);
 
     await context.post(path + "/products", { id: "coins_100", title: "100 монет", price: "149", type: "consumable" });
-    const order = await fetch(context.base + "/v1/orders", { method: "POST", headers: { "x-elora-player": PLAYER, "content-type": "application/json" }, body: JSON.stringify({ game: "sky-run", product: "coins_100" }) });
-    assert.equal(order.status, 201);
-    assert.deepEqual(context.api.requests[0].body.amount, { value: "149.00", currency: "RUB" });
+    const buy = () => fetch(context.base + "/v1/orders", { method: "POST", headers: { "x-elora-player": PLAYER, "content-type": "application/json" }, body: JSON.stringify({ game: "sky-run", product: "coins_100" }) });
+    assert.equal((await buy()).status, 503, "a game without a shop takes no payments");
+    await context.post(path + "/shop", { shopId: "1", secretKey: "s" });
+    assert.equal((await buy()).status, 201);
+    assert.deepEqual(context.api.requests.at(-1).body.amount, { value: "149.00", currency: "RUB" });
 
     const orders = await context.get("/admin/orders");
     assert.match(orders.body, /Sky Run/);
@@ -276,4 +280,83 @@ test("a signed link from the cabinet signs the admin in once and only while it i
 test("without a shared secret no link signs anyone in", () => {
   const auth = new AdminAuth(new MemoryStore(), () => 1000, "");
   assert.equal(auth.acceptSso(`2000.0123456789abcdef.${createHmac("sha256", "").update("2000.0123456789abcdef").digest("hex")}`), false);
+});
+
+const basic = (shopId, secretKey) => "Basic " + Buffer.from(`${shopId}:${secretKey}`).toString("base64");
+
+async function order(context, game) {
+  const response = await fetch(context.base + "/v1/orders", { method: "POST", headers: { "x-elora-player": PLAYER, "content-type": "application/json" }, body: JSON.stringify({ game, product: "coins" }) });
+  return { status: response.status, body: await response.json() };
+}
+
+async function game(context, id) {
+  await context.post("/admin/games", { id, title: id });
+  await context.post(`/admin/games/${id}/products`, { mode: "new", id: "coins", title: "Coins", price: "10", type: "consumable" });
+  return `/admin/games/${id}`;
+}
+
+test("a game gets its own shop in the admin and pays through it", async () => {
+  const context = await start();
+
+  try {
+    await context.signIn();
+    const path = await game(context, "sky-run");
+    assert.match((await context.get(path)).body, /магазин не указан, игра не принимает платежи\./);
+    assert.match((await context.get("/admin")).body, /<td class="mono">нет<\/td>/);
+    assert.equal((await order(context, "sky-run")).body.error, "shop_not_configured");
+
+    assert.match((await context.post(path + "/shop", { shopId: "55x", secretKey: "live_key" })).body, /Shop ID: только цифры/);
+    assert.match((await context.post(path + "/shop", { shopId: "555", secretKey: "" })).body, /укажите секретный ключ/);
+    context.api.rejectedShops.add("999");
+    assert.match((await context.post(path + "/shop", { shopId: "999", secretKey: "wrong" })).body, /ЮKassa не приняла/);
+    assert.equal(context.catalog.list()[0].shop, null);
+
+    assert.equal((await context.post(path + "/shop", { shopId: "555", secretKey: "live_key" })).location, path);
+    const page = (await context.get(path)).body;
+    assert.match(page, /платежи этой игры идут в магазин 555\./);
+    assert.match(page, /value="555"/);
+    assert.doesNotMatch(page, /live_key/);
+    assert.match((await context.get("/admin")).body, /<td class="mono">555<\/td>/);
+
+    const stored = (await context.store.listGames())[0];
+    assert.equal(stored.shopId, "555");
+    assert.doesNotMatch(stored.shopSecret, /live_key/);
+
+    assert.equal((await order(context, "sky-run")).status, 201);
+    assert.equal(context.api.requests.at(-1).headers.authorization, basic("555", "live_key"));
+
+    assert.equal((await context.post(path + "/shop", { shopId: "555", secretKey: "" })).location, path);
+    assert.equal(context.catalog.list()[0].shop.secretKey, "live_key");
+    assert.match((await context.post(path + "/shop", { shopId: "556", secretKey: "" })).body, /укажите секретный ключ/);
+
+    const other = await game(context, "moon-run");
+    assert.match((await context.post(other + "/shop", { shopId: "555", secretKey: "live_key" })).body, /магазин 555 уже привязан к игре «sky-run»/);
+
+    assert.equal((await context.post(path + "/shop/delete")).location, path);
+    assert.equal((await order(context, "sky-run")).body.error, "shop_not_configured");
+  } finally {
+    await context.stop();
+  }
+});
+
+test("a shop key that cannot be read stops the game's payments", async () => {
+  const store = new MemoryStore();
+  const first = new GameCatalog(store, null, { vault: new ShopVault("first-secret") });
+  await first.load();
+  await first.saveGame({ id: "sky-run", title: "Sky Run", isNew: true });
+  await first.saveProduct("sky-run", { id: "coins", title: "Coins", price: "10", consumable: true, isNew: true });
+  await first.saveShop("sky-run", { shopId: "555", secretKey: "live_key" });
+  assert.equal(first.find("sky-run").shop.secretKey, "live_key");
+
+  const second = new GameCatalog(store, null, { vault: new ShopVault("another-secret") });
+  await second.load();
+  assert.equal(second.find("sky-run").shop, null);
+  assert.equal(second.find("sky-run").shopBroken, true);
+
+  const service = new PayService({ games: second, store, yookassa: null });
+  await assert.rejects(service.createOrder({ gameId: "sky-run", playerId: PLAYER, productId: "coins" }), { code: "shop_not_configured" });
+
+  const keyless = new GameCatalog(store, null, { vault: new ShopVault("") });
+  await keyless.load();
+  await assert.rejects(keyless.saveShop("sky-run", { shopId: "555", secretKey: "live_key" }), /SHOP_KEYS_SECRET/);
 });

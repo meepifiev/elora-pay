@@ -17,11 +17,10 @@ export class PayError extends Error {
 }
 
 export class PayService {
-  constructor({ games, store, yookassa, defaultShop, now = () => Date.now() }) {
+  constructor({ games, store, yookassa, now = () => Date.now() }) {
     this.games = games;
     this.store = store;
     this.yookassa = yookassa;
-    this.defaultShop = defaultShop;
     this.now = now;
   }
 
@@ -201,16 +200,15 @@ export class PayService {
     }
 
     const game = this.games.find(order.gameId);
-    const shop = (game && game.shop) || this.defaultShop;
 
-    if (!shop) {
+    if (!game || !game.shop) {
       return order;
     }
 
     let payment;
 
     try {
-      payment = await this.yookassa.getPayment(shop, order.paymentId);
+      payment = await this.yookassa.getPayment(game.shop, order.paymentId);
     } catch (error) {
       console.error(`[orders] ${order.id}: status was not read: ${error.message}`);
       return order;
@@ -264,13 +262,11 @@ export class PayService {
   }
 
   shop(game) {
-    const shop = game.shop || this.defaultShop;
-
-    if (!shop) {
+    if (!game.shop) {
       throw new PayError(503, "shop_not_configured");
     }
 
-    return shop;
+    return game.shop;
   }
 }
 

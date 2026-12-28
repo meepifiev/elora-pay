@@ -15,15 +15,15 @@ if [ ! -f "$ENV_FILE" ]; then
   umask 077
   cat > "$ENV_FILE" <<ENV
 PUBLIC_URL=https://pay.elora-entertainment.ru
-YOOKASSA_SHOP_ID=
-YOOKASSA_SECRET_KEY=
-# Receipts (54-FZ): 1 when the shop sends receipts through YooKassa. The player is then asked for an email before paying.
+# Receipts (54-FZ): 1 when the shops send receipts through YooKassa. The player is then asked for an email before paying.
 YOOKASSA_RECEIPT=0
 # 1 = without VAT. Other codes and the optional YOOKASSA_TAX_SYSTEM_CODE: see the YooKassa receipt reference.
 YOOKASSA_VAT_CODE=1
 YOOKASSA_PAYMENT_SUBJECT=service
 # Sign-in to /admin from the cabinet's admin: the same value as ELORA_PAY_SSO_SECRET in /etc/elora-lk.env
 ADMIN_SSO_SECRET=
+# Encrypts the secret keys of the games' shops in the database. Losing it means typing those keys in the admin again.
+SHOP_KEYS_SECRET=$(openssl rand -hex 32)
 CABINET_ADMIN_URL=https://developer.elora-entertainment.ru/admin
 ENV
 fi
@@ -72,5 +72,5 @@ fi
 systemctl daemon-reload
 systemctl enable elora-pay
 systemctl reload nginx
-echo "Next: fill in YOOKASSA_SHOP_ID, YOOKASSA_SECRET_KEY and ADMIN_SSO_SECRET in $ENV_FILE, add games at /admin,"
-echo "run certbot --nginx -d pay.elora-entertainment.ru and set the webhook in YooKassa to https://pay.elora-entertainment.ru/v1/yookassa/webhook"
+echo "Next: fill in ADMIN_SSO_SECRET in $ENV_FILE, add games and their YooKassa shops at /admin,"
+echo "run certbot --nginx -d pay.elora-entertainment.ru and set the webhook of every shop in YooKassa to https://pay.elora-entertainment.ru/v1/yookassa/webhook"

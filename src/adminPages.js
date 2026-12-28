@@ -93,8 +93,8 @@ export function messagePage({ title, accent, lead }) {
 
 export function gamesPage({ games, error = "", draft = {}, cabinetAdminUrl = "" }) {
   const rows = games.length
-    ? games.map((game) => `<tr><td><a href="/admin/games/${encodeURIComponent(game.id)}">${escapeHtml(game.title)}</a></td><td class="mono">${escapeHtml(game.id)}</td><td class="right">${game.products.size}</td></tr>`).join("\n")
-    : `<tr><td colspan="3" class="is-empty">игр пока нет. добавьте первую ниже.</td></tr>`;
+    ? games.map((game) => `<tr><td><a href="/admin/games/${encodeURIComponent(game.id)}">${escapeHtml(game.title)}</a></td><td class="mono">${escapeHtml(game.id)}</td><td class="mono">${escapeHtml(game.shopId || "нет")}</td><td class="right">${game.products.size}</td></tr>`).join("\n")
+    : `<tr><td colspan="4" class="is-empty">игр пока нет. добавьте первую ниже.</td></tr>`;
   return shell({
     tab: "игры",
     active: "games",
@@ -103,7 +103,7 @@ export function gamesPage({ games, error = "", draft = {}, cabinetAdminUrl = "" 
     title: "игры",
     body: `<p class="page-lead">Game ID из этой таблицы указывается в окне Elora SDK, в настройках провайдера YooKassa Payments.</p>
 <section class="panel"><div class="table-scroll"><table class="data-table">
-<tr><th>название</th><th>Game ID</th><th class="right">товаров</th></tr>
+<tr><th>название</th><th>Game ID</th><th>магазин</th><th class="right">товаров</th></tr>
 ${rows}
 </table></div></section>
 <section class="page-block">
@@ -118,7 +118,28 @@ ${errorBlock(error)}
   });
 }
 
-export function gamePage({ game, error = "", draft = {}, cabinetAdminUrl = "" }) {
+function shopBlock({ game, path, draft, webhookUrl }) {
+  const state = game.shopBroken
+    ? `ключ магазина ${escapeHtml(game.shopId)} не читается. введите его заново, до этого игра не принимает платежи.`
+    : game.shopId
+      ? `платежи этой игры идут в магазин ${escapeHtml(game.shopId)}.`
+      : "магазин не указан, игра не принимает платежи.";
+  const webhook = webhookUrl ? ` в настройках магазина в ЮKassa укажите URL для уведомлений: <span class="mono" style="color:var(--color-text)">${escapeHtml(webhookUrl)}</span>` : "";
+  const remove = game.shopId
+    ? `\n<form method="post" action="${path}/shop/delete" onsubmit="return confirm('отвязать магазин от игры?')"><button class="button button-small button-danger" type="submit" style="padding-inline:0">отвязать магазин</button></form>`
+    : "";
+  return `<section class="page-block">
+<h2 class="block-title">магазин ЮKassa</h2>
+<p class="block-lead">у каждой игры свой магазин: ЮKassa разрешает один магазин на одну игру. ${state}${webhook}</p>
+<form method="post" action="${path}/shop" class="form-row" autocomplete="off">
+<div class="field is-medium"><label for="shop-id">Shop ID</label><input class="input" id="shop-id" name="shopId" required maxlength="20" inputmode="numeric" pattern="[0-9]+" value="${escapeHtml(draft.shopId ?? game.shopId ?? "")}"></div>
+<div class="field"><label for="shop-key">секретный ключ</label><input class="input" id="shop-key" name="secretKey" type="password" maxlength="200" autocomplete="new-password"${game.shop ? ` placeholder="сохранён, впишите новый для замены"` : " required"}></div>
+<button class="button button-primary" type="submit" style="min-height:52px">сохранить</button>
+</form>${remove}
+</section>`;
+}
+
+export function gamePage({ game, error = "", draft = {}, cabinetAdminUrl = "", webhookUrl = "" }) {
   const path = `/admin/games/${encodeURIComponent(game.id)}`;
   const products = [...game.products.values()];
   const rows = products.length
@@ -160,6 +181,7 @@ ${rows}
 <button class="button button-primary" type="submit" style="min-height:52px">добавить</button>
 </form>
 </section>
+${shopBlock({ game, path, draft, webhookUrl })}
 <section class="page-block">
 <h2 class="block-title">игра</h2>
 <form method="post" action="${path}" class="form-row">

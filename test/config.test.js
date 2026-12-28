@@ -22,19 +22,18 @@ test("a product without a price or with a bad id is refused", () => {
   assert.throws(() => parseGames(JSON.stringify({ games: { "bad id": { products: [] } } })), /game id/);
 });
 
-test("the common shop comes from the environment only when both values are set", () => {
-  assert.equal(readEnvironment({ YOOKASSA_SHOP_ID: "1" }).defaultShop, null);
-  assert.deepEqual(readEnvironment({ YOOKASSA_SHOP_ID: "1", YOOKASSA_SECRET_KEY: "s" }).defaultShop, { shopId: "1", secretKey: "s", receipt: null });
+test("the environment holds no shop: every game has its own", () => {
+  assert.equal(readEnvironment({ YOOKASSA_SHOP_ID: "1", YOOKASSA_SECRET_KEY: "s" }).defaultShop, undefined, "there is no shop shared by all games");
   assert.equal(readEnvironment({ PUBLIC_URL: "https://pay.example/" }).publicUrl, "https://pay.example");
 });
 
 test("receipt settings come from the environment and from a game's own shop", () => {
   const shop = { YOOKASSA_SHOP_ID: "1", YOOKASSA_SECRET_KEY: "s" };
 
-  assert.equal(readEnvironment({ ...shop, YOOKASSA_RECEIPT: "0" }).defaultShop.receipt, null);
-  assert.deepEqual(readEnvironment({ ...shop, YOOKASSA_RECEIPT: "1" }).defaultShop.receipt, { vatCode: 1, taxSystemCode: null, paymentSubject: "service", paymentMode: "full_payment" });
+  assert.equal(readEnvironment({ ...shop, YOOKASSA_RECEIPT: "0" }).receipt, null);
+  assert.deepEqual(readEnvironment({ ...shop, YOOKASSA_RECEIPT: "1" }).receipt, { vatCode: 1, taxSystemCode: null, paymentSubject: "service", paymentMode: "full_payment" });
   assert.deepEqual(
-    readEnvironment({ ...shop, YOOKASSA_RECEIPT: "true", YOOKASSA_VAT_CODE: "7", YOOKASSA_TAX_SYSTEM_CODE: "2", YOOKASSA_PAYMENT_SUBJECT: "commodity" }).defaultShop.receipt,
+    readEnvironment({ ...shop, YOOKASSA_RECEIPT: "true", YOOKASSA_VAT_CODE: "7", YOOKASSA_TAX_SYSTEM_CODE: "2", YOOKASSA_PAYMENT_SUBJECT: "commodity" }).receipt,
     { vatCode: 7, taxSystemCode: 2, paymentSubject: "commodity", paymentMode: "full_payment" }
   );
 

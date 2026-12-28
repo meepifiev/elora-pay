@@ -24,6 +24,8 @@ create table if not exists pay_games (
   title text not null,
   created_at timestamptz not null default now()
 );
+alter table pay_games add column if not exists shop_id text;
+alter table pay_games add column if not exists shop_secret text;
 create table if not exists pay_products (
   game_id text not null,
   id text not null,
@@ -51,11 +53,13 @@ export class PostgresStore {
   }
 
   async listGames() {
-    const games = await this.pool.query("select id, title from pay_games order by created_at, id");
+    const games = await this.pool.query("select id, title, shop_id, shop_secret from pay_games order by created_at, id");
     const products = await this.pool.query("select game_id, id, title, amount_minor, consumable from pay_products order by created_at, id");
     return games.rows.map((game) => ({
       id: game.id,
       title: game.title,
+      shopId: game.shop_id ?? "",
+      shopSecret: game.shop_secret ?? "",
       products: products.rows
         .filter((product) => product.game_id === game.id)
         .map((product) => ({ id: product.id, title: product.title, amountMinor: product.amount_minor, consumable: product.consumable }))
@@ -68,6 +72,10 @@ export class PostgresStore {
     if (updated.rowCount === 0) {
       await this.pool.query("insert into pay_games (id, title) values ($1, $2)", [id, title]);
     }
+  }
+
+  async saveShop(id, shopId, shopSecret) {
+    await this.pool.query("update pay_games set shop_id = $2, shop_secret = $3 where id = $1", [id, shopId, shopSecret]);
   }
 
   async deleteGame(id) {

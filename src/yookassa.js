@@ -24,6 +24,15 @@ export class YooKassa {
     return this.call(shop, "GET", `/payments/${encodeURIComponent(paymentId)}`);
   }
 
+  async accepts(shop) {
+    try {
+      await this.call(shop, "GET", "/me");
+      return true;
+    } catch (error) {
+      return !(error instanceof YooKassaError && error.status === 401);
+    }
+  }
+
   async call(shop, method, path, idempotenceKey, body) {
     const headers = { Authorization: "Basic " + Buffer.from(`${shop.shopId}:${shop.secretKey}`).toString("base64") };
 

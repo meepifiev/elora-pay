@@ -1,12 +1,17 @@
 const ID = /^[A-Za-z0-9_.-]{1,64}$/;
+const SHOP_ID = /^\d{1,20}$/;
+const SHOP_KEY = /^\S{1,200}$/;
 const HIGHEST_PRICE_MINOR = 100_000_000;
 
 export class CatalogError extends Error {}
 
 export class GameCatalog {
-  constructor(store, file) {
+  constructor(store, file, { vault = null, receipt = null, accepts = null } = {}) {
     this.store = store;
     this.file = file;
+    this.vault = vault;
+    this.receipt = receipt;
+    this.accepts = accepts;
     this.games = new Map();
   }
 
@@ -20,7 +25,10 @@ export class GameCatalog {
         products.set(product.id, { id: product.id, title: product.title, amountMinor: product.amountMinor, currency: "RUB", consumable: product.consumable });
       }
 
-      games.set(game.id, { id: game.id, title: game.title, shop: null, products });
+      const shopId = game.shopId ?? "";
+      const secretKey = shopId && this.vault ? this.vault.open(game.shopSecret) : null;
+      const shop = secretKey ? { shopId, secretKey, receipt: this.receipt } : null;
+      games.set(game.id, { id: game.id, title: game.title, shop, shopId, shopBroken: shopId !== "" && shop === null, products });
     }
 
     this.games = games;
@@ -53,6 +61,48 @@ export class GameCatalog {
     await this.store.saveGame({ id: gameId, title: name });
     await this.load();
     return gameId;
+  }
+
+  async saveShop(gameId, { shopId, secretKey }) {
+    const game = this.games.get(gameId);
+    const id = String(shopId ?? "").trim();
+    const typed = String(secretKey ?? "").trim();
+
+    if (!game) {
+      throw new CatalogError("игра не найдена");
+    }
+
+    if (!this.vault || !this.vault.ready) {
+      throw new CatalogError("на сервере не задан SHOP_KEYS_SECRET, ключи магазинов сохранить нельзя");
+    }
+
+    if (!SHOP_ID.test(id)) {
+      throw new CatalogError("Shop ID: только цифры, как в личном кабинете ЮKassa");
+    }
+
+    const key = typed || (game.shop && game.shop.shopId === id ? game.shop.secretKey : "");
+
+    if (!SHOP_KEY.test(key)) {
+      throw new CatalogError("укажите секретный ключ магазина, без пробелов");
+    }
+
+    const taken = this.list().find((other) => other.id !== gameId && other.shopId === id);
+
+    if (taken) {
+      throw new CatalogError(`магазин ${id} уже привязан к игре «${taken.title}». ЮKassa разрешает один магазин на одну игру`);
+    }
+
+    if (this.accepts && !(await this.accepts({ shopId: id, secretKey: key }))) {
+      throw new CatalogError("ЮKassa не приняла этот Shop ID и секретный ключ. проверьте их в личном кабинете ЮKassa");
+    }
+
+    await this.store.saveShop(gameId, id, this.vault.seal(key));
+    await this.load();
+  }
+
+  async deleteShop(gameId) {
+    await this.store.saveShop(gameId, null, null);
+    await this.load();
   }
 
   async deleteGame(id) {

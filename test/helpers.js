@@ -27,6 +27,7 @@ export class FakeYooKassaApi {
     this.payments = new Map();
     this.requests = [];
     this.failNext = false;
+    this.rejectedShops = new Set();
     this.server = createServer((request, response) => this.handle(request, response));
   }
 
@@ -62,11 +63,19 @@ export class FakeYooKassaApi {
         return;
       }
 
+      const shop = Buffer.from(String(request.headers.authorization ?? "").replace(/^Basic /, ""), "base64").toString("utf8").split(":")[0];
+
+      if (request.method === "GET" && request.url === "/v3/me") {
+        send(this.rejectedShops.has(shop) ? 401 : 200, this.rejectedShops.has(shop) ? { type: "error", code: "invalid_credentials" } : { account_id: shop });
+        return;
+      }
+
       if (request.method === "POST" && request.url === "/v3/payments") {
         const key = request.headers["idempotence-key"];
         const existing = [...this.payments.values()].find((payment) => payment.key === key);
         const payment = existing ?? {
           key,
+          shop,
           id: "pay-" + (this.payments.size + 1),
           status: "pending",
           paid: false,
@@ -82,7 +91,7 @@ export class FakeYooKassaApi {
 
       const found = /^\/v3\/payments\/(.+)$/.exec(request.url);
 
-      if (request.method === "GET" && found && this.payments.has(found[1])) {
+      if (request.method === "GET" && found && this.payments.has(found[1]) && this.payments.get(found[1]).shop === shop) {
         send(200, this.payments.get(found[1]));
         return;
       }

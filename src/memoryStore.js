@@ -6,7 +6,7 @@ export class MemoryStore {
   }
 
   async listGames() {
-    return [...this.games.values()].map((game) => ({ id: game.id, title: game.title, products: [...game.products.values()].map((product) => ({ ...product })) }));
+    return [...this.games.values()].map((game) => ({ id: game.id, title: game.title, shopId: game.shopId ?? "", shopSecret: game.shopSecret ?? "", products: [...game.products.values()].map((product) => ({ ...product })) }));
   }
 
   async saveGame({ id, title }) {
@@ -16,6 +16,15 @@ export class MemoryStore {
       game.title = title;
     } else {
       this.games.set(id, { id, title, products: new Map() });
+    }
+  }
+
+  async saveShop(id, shopId, shopSecret) {
+    const game = this.games.get(id);
+
+    if (game) {
+      game.shopId = shopId;
+      game.shopSecret = shopSecret;
     }
   }
 

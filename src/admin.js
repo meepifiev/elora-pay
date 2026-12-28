@@ -49,7 +49,7 @@ export class Admin {
     const game = /^\/admin\/games\/([^/]+)(\/.*)?$/.exec(path);
 
     if (method === "GET" && path === "/admin") {
-      return page(200, gamesPage({ games: this.catalog.list(), cabinetAdminUrl: this.cabinetAdminUrl }));
+      return page(200, gamesPage({ games: this.catalog.list(), ...this.shared() }));
     }
 
     if (method === "GET" && path === "/admin/orders") {
@@ -62,7 +62,7 @@ export class Admin {
         const id = await this.catalog.saveGame({ id: form.get("id"), title: form.get("title"), isNew: true });
         return redirect(`/admin/games/${encodeURIComponent(id)}`);
       } catch (error) {
-        return this.failed(error, (message) => gamesPage({ games: this.catalog.list(), error: message, draft: { id: form.get("id"), title: form.get("title") }, cabinetAdminUrl: this.cabinetAdminUrl }));
+        return this.failed(error, (message) => gamesPage({ games: this.catalog.list(), error: message, draft: { id: form.get("id"), title: form.get("title") }, ...this.shared() }));
       }
     }
 
@@ -82,7 +82,7 @@ export class Admin {
     }
 
     if (method === "GET" && rest === "") {
-      return page(200, gamePage({ game: found, cabinetAdminUrl: this.cabinetAdminUrl }));
+      return page(200, gamePage({ game: found, ...this.shared() }));
     }
 
     if (method !== "POST") {
@@ -94,6 +94,10 @@ export class Admin {
     try {
       if (rest === "") {
         await this.catalog.saveGame({ id: gameId, title: form.get("title") });
+      } else if (rest === "/shop") {
+        await this.catalog.saveShop(gameId, { shopId: form.get("shopId"), secretKey: form.get("secretKey") });
+      } else if (rest === "/shop/delete") {
+        await this.catalog.deleteShop(gameId);
       } else if (rest === "/delete") {
         await this.catalog.deleteGame(gameId);
         return redirect("/admin");
@@ -105,8 +109,8 @@ export class Admin {
         return page(404, messagePage({ title: "страница", accent: "не найдена", lead: "такой страницы здесь нет." }));
       }
     } catch (error) {
-      const draft = rest === "/products" ? { id: form.get("id"), title: form.get("title"), price: form.get("price"), type: form.get("type") } : {};
-      return this.failed(error, (message) => gamePage({ game: this.catalog.list().find((item) => item.id === gameId) ?? found, error: message, draft, cabinetAdminUrl: this.cabinetAdminUrl }));
+      const draft = rest === "/products" ? { id: form.get("id"), title: form.get("title"), price: form.get("price"), type: form.get("type") } : rest === "/shop" ? { shopId: form.get("shopId") } : {};
+      return this.failed(error, (message) => gamePage({ game: this.catalog.list().find((item) => item.id === gameId) ?? found, error: message, draft, ...this.shared() }));
     }
 
     return redirect(path);
@@ -150,6 +154,10 @@ export class Admin {
     return result === "blocked"
       ? page(429, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "слишком много попыток. подождите 10 минут." }))
       : page(401, loginPage({ configured, cabinetAdminUrl: this.cabinetAdminUrl, error: "неверный пароль." }));
+  }
+
+  shared() {
+    return { cabinetAdminUrl: this.cabinetAdminUrl, webhookUrl: this.publicUrl ? `${this.publicUrl}/v1/yookassa/webhook` : "" };
   }
 
   failed(error, render) {

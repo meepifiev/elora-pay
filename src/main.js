@@ -6,6 +6,7 @@ import { GamesFile, readEnvironment } from "./config.js";
 import { MemoryStore } from "./memoryStore.js";
 import { PostgresStore } from "./postgresStore.js";
 import { PayService } from "./service.js";
+import { ShopVault } from "./shopVault.js";
 import { createPayServer } from "./server.js";
 import { YooKassa } from "./yookassa.js";
 
@@ -26,7 +27,9 @@ if (environment.databaseUrl) {
 
 await store.prepare();
 
-const games = new GameCatalog(store, gamesFile);
+const yookassa = new YooKassa(environment.apiUrl);
+const vault = new ShopVault(environment.shopKeysSecret);
+const games = new GameCatalog(store, gamesFile, { vault, receipt: environment.receipt, accepts: (shop) => yookassa.accepts(shop) });
 await games.load();
 console.log(`[games] ${games.list().length} games in the database`);
 const auth = new AdminAuth(store, () => Date.now(), environment.adminSsoSecret);
@@ -37,11 +40,15 @@ if (process.argv[2] === "setup-link") {
   process.exit(0);
 }
 
-if (!environment.defaultShop) {
-  console.warn("[yookassa] YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY are not set: only games with their own shop in the games file can take payments.");
+if (!vault.ready) {
+  console.warn("[yookassa] SHOP_KEYS_SECRET is not set: a shop of a game cannot be saved in the admin.");
 }
 
-const service = new PayService({ games, store, yookassa: new YooKassa(environment.apiUrl), defaultShop: environment.defaultShop });
+for (const game of games.list().filter((item) => item.shopBroken)) {
+  console.error(`[games] ${game.id}: the key of shop ${game.shopId} cannot be read with the current SHOP_KEYS_SECRET, the game takes no payments`);
+}
+
+const service = new PayService({ games, store, yookassa });
 const admin = new Admin({ auth, catalog: games, store, publicUrl: environment.publicUrl, cabinetAdminUrl: environment.cabinetAdminUrl });
 const server = createPayServer({ service, publicUrl: environment.publicUrl, admin });
 
